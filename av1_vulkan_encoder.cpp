@@ -12,6 +12,21 @@ VideoEncoderInfo Av1VulkanEncoder::encoderInfo = {
     .qp = {1, 25, 63},
     .presets = {{0, "Default"}},
     .defaultPreset = 0,
+    .supportsLevel = true,
+    .supportsTier = true,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {8, "4.0"},
+            {9, "4.1"},
+            {12, "5.0"},
+            {13, "5.1"},
+            {14, "5.2"},
+            {15, "5.3"},
+            {16, "6.0"},
+            {17, "6.1"},
+        },
     .formats =
         {
             {

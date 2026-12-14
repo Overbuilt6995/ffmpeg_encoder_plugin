@@ -1,6 +1,7 @@
 #include "ffmpeg_encoder.h"
 
 #include <cstring>
+#include <cstdio>
 
 #include "ffmpeg_utils.h"
 #include "hw_encoder_capabilities.h"
@@ -323,6 +324,48 @@ StatusCode FFmpegEncoder::ApplyOptions(AVCodecContext* ctx, UISettingsController
             g_Log(logLevelError, "FFmpeg Plugin :: %s", msg.c_str());
             p_pBuff->SetProperty(pIOCustomErrorString, propTypeString, msg.c_str(), static_cast<int>(msg.size()));
             return errInvalidParam;
+        }
+    }
+
+    if (encoderInfo.supportsLevel && settings.GetLevel() > 0) {
+        const int level = settings.GetLevel();
+        if (encoderInfo.levelViaCustomParams) {
+            // libx265 ignores ctx->level and reads level-idc from its own private
+            // options. Append to any user-supplied x265-params rather than
+            // replacing them, so an Encoder Params entry still takes effect.
+            std::string params = settings.GetCustomParams();
+            if (!params.empty()) params += ":";
+            // general_level_idc is level * 30, so 153 -> "5.1". Trailing ".0" is
+            // dropped because x265 accepts "5" for level 5.0.
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%.1f", level / 30.0);
+            std::string levelStr(buf);
+            if (levelStr.size() > 2 && levelStr.substr(levelStr.size() - 2) == ".0") {
+                levelStr.resize(levelStr.size() - 2);
+            }
+            params += "level-idc=" + levelStr;
+            if (encoderInfo.supportsTier) {
+                params += std::string(":tier=") + (settings.GetTier() > 0 ? "high" : "main");
+            }
+            if (av_opt_set(ctx->priv_data, encoderInfo.customParamsKey, params.c_str(), 0) < 0) {
+                g_Log(logLevelError, "FFmpeg Plugin :: Failed to set level-idc for %s", encoderInfo.encoder);
+            }
+        } else {
+            ctx->level = level;
+            if (encoderInfo.supportsTier) {
+                av_opt_set_int(ctx->priv_data, "tier", settings.GetTier(), 0);
+            }
+        }
+    }
+
+    if (settings.GetGop() > 0) {
+        ctx->gop_size = settings.GetGop();
+    }
+
+    if (settings.GetMaxRate() > 0) {
+        ctx->rc_max_rate = settings.GetMaxRate();
+        if (settings.GetBufSize() > 0) {
+            ctx->rc_buffer_size = static_cast<int>(settings.GetBufSize());
         }
     }
 

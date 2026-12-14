@@ -32,6 +32,15 @@ struct VideoEncoderInfo {
     int defaultPreset{};
     std::map<int, std::string> tunes{};
     int defaultTune{-1};
+    // Level/tier and GOP. Levels are coded as general_level_idc for H.264/H.265
+    // (150 = 5.0, 153 = 5.1) and as seq_level_idx for AV1 (12 = 5.0). 0 leaves
+    // the encoder default. libx265/libx264 ignore ctx->level and take
+    // level-idc/profiles instead, so they set levelViaCustomParams.
+    bool supportsLevel{};
+    bool supportsTier{};
+    bool levelViaCustomParams{};
+    uint8_t defaultLevel{};
+    std::map<int, std::string> levels{};
     const char* customParamsKey{};
     std::vector<VideoEncoderFormat> formats{};
     bool isVaapiRadeonSi{};

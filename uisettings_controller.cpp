@@ -37,6 +37,11 @@ void UISettingsController::Load(IPropertyProvider* values) {
     values->GetINT32(bitrateId.c_str(), bitRate);
     values->GetINT32(presetId.c_str(), preset);
     values->GetINT32(tuneId.c_str(), tune);
+    values->GetINT32(levelId.c_str(), level);
+    values->GetINT32(tierId.c_str(), tier);
+    values->GetINT32(gopId.c_str(), gop);
+    values->GetINT32(maxRateId.c_str(), maxRateKbps);
+    values->GetINT32(bufSizeId.c_str(), bufSizeKbps);
 
     std::string customParamsStr;
     if (values->GetString(customParamsId.c_str(), customParamsStr)) {
@@ -86,6 +91,11 @@ void UISettingsController::InitDefaults() {
             bitRate = 6000;
             preset = videoEncoderInfo.defaultPreset;
             tune = videoEncoderInfo.defaultTune;
+            level = videoEncoderInfo.defaultLevel;
+            tier = 0;
+            gop = 0;
+            maxRateKbps = 0;
+            bufSizeKbps = 0;
             break;
         case AudioSettings:
             encoder = audioEncoderInfo.encoder;
@@ -101,6 +111,11 @@ void UISettingsController::InitDefaults() {
     presetId = prefix + "preset";
     tuneId = prefix + "tune";
     customParamsId = prefix + "custom_params";
+    levelId = prefix + "level";
+    tierId = prefix + "tier";
+    gopId = prefix + "gop";
+    maxRateId = prefix + "maxrate";
+    bufSizeId = prefix + "bufsize";
 }
 
 void UISettingsController::SetFirstSupportedQualityMode() {
@@ -213,6 +228,62 @@ StatusCode UISettingsController::RenderVideoQuality(HostListRef* settingsList) c
         }
     }
 
+    if (videoEncoderInfo.supportsLevel && !videoEncoderInfo.levels.empty()) {
+        HostUIConfigEntryRef item(levelId);
+
+        std::vector<std::string> textsVec;
+        std::vector<int> valuesVec;
+
+        for (const auto& [key, value] : videoEncoderInfo.levels) {
+            valuesVec.push_back(key);
+            textsVec.emplace_back(value);
+        }
+
+        item.MakeComboBox("Level", textsVec, valuesVec, level);
+        if (!item.IsSuccess() || !settingsList->Append(&item)) {
+            g_Log(logLevelError, "FFmpeg Plugin :: Failed to populate level UI entry");
+            return errFail;
+        }
+
+        if (videoEncoderInfo.supportsTier) {
+            HostUIConfigEntryRef tierItem(tierId);
+            std::vector<std::string> tierTexts{"Main", "High"};
+            std::vector<int32_t> tierValues{0, 1};
+            tierItem.MakeComboBox("Tier", tierTexts, tierValues, tier);
+            if (!tierItem.IsSuccess() || !settingsList->Append(&tierItem)) {
+                g_Log(logLevelError, "FFmpeg Plugin :: Failed to populate tier UI entry");
+                return errFail;
+            }
+        }
+    }
+
+    {
+        HostUIConfigEntryRef item(gopId);
+        item.MakeSlider("GOP", "frames", gop, 0, 600, 0);
+        if (!item.IsSuccess() || !settingsList->Append(&item)) {
+            g_Log(logLevelError, "FFmpeg Plugin :: Failed to populate GOP UI entry");
+            return errFail;
+        }
+    }
+
+    {
+        HostUIConfigEntryRef item(maxRateId);
+        item.MakeSlider("Max Bit Rate", "kb/s", maxRateKbps, 0, 500000, 0);
+        item.SetHidden(qualityMode == CQP || qualityMode == CRF);
+        if (!item.IsSuccess() || !settingsList->Append(&item)) {
+            g_Log(logLevelError, "FFmpeg Plugin :: Failed to populate max bitrate UI entry");
+            return errFail;
+        }
+
+        HostUIConfigEntryRef bufItem(bufSizeId);
+        bufItem.MakeSlider("Buffer Size", "kb/s", bufSizeKbps, 0, 1000000, 0);
+        bufItem.SetHidden(qualityMode == CQP || qualityMode == CRF);
+        if (!bufItem.IsSuccess() || !settingsList->Append(&bufItem)) {
+            g_Log(logLevelError, "FFmpeg Plugin :: Failed to populate buffer size UI entry");
+            return errFail;
+        }
+    }
+
     if (videoEncoderInfo.customParamsKey != nullptr) {
         {
             HostUIConfigEntryRef item("separator");
@@ -260,3 +331,8 @@ int32_t UISettingsController::GetPreset() const { return preset; }
 int32_t UISettingsController::GetTune() const { return tune; }
 
 const std::string& UISettingsController::GetCustomParams() const { return customParams; }
+int32_t UISettingsController::GetLevel() const { return level; }
+int32_t UISettingsController::GetTier() const { return tier; }
+int32_t UISettingsController::GetGop() const { return gop; }
+int64_t UISettingsController::GetMaxRate() const { return static_cast<int64_t>(maxRateKbps) * 1000; }
+int64_t UISettingsController::GetBufSize() const { return static_cast<int64_t>(bufSizeKbps) * 1000; }

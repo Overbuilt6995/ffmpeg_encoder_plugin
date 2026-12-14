@@ -33,6 +33,21 @@ const VideoEncoderInfo X264Encoder::encoderInfo = {
             {6, "fastdecode"},
             {7, "zerolatency"},
         },
+    .supportsLevel = true,
+    .supportsTier = false,
+    .levelViaCustomParams = true,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {41, "4.1"},
+            {42, "4.2"},
+            {51, "5.1"},
+            {52, "5.2"},
+            {60, "6.0"},
+            {61, "6.1"},
+            {62, "6.2"},
+        },
     .customParamsKey = "x264-params",
     .formats =
         {

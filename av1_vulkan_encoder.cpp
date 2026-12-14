@@ -12,6 +12,37 @@ VideoEncoderInfo Av1VulkanEncoder::encoderInfo = {
     .qp = {1, 25, 63},
     .presets = {{0, "Default"}},
     .defaultPreset = 0,
+    .supportsLevel = true,
+    // FFmpeg 8.1 parses this encoder's `tier` option into common.opts.tier and never
+    // copies it onto the encoder, so seq_tier stays 0 whatever is chosen (master fixed
+    // it: `enc->seq_tier = enc->common.opts.tier`). A dropdown that cannot change the
+    // output is worse than none. Flip to true on an FFmpeg upgrade.
+    .supportsTier = false,
+    .defaultLevel = 0,
+    // av1_vulkan takes `avctx->level` as a level_idc (major*10+minor: 20 -> 2.0,
+    // 50 -> 5.0, 73 -> 7.3), NOT as a seq_level_idx. FFmpeg 8.1 runs it through
+    // ff_vk_av1_level_to_vk(), whose switch has no case for 0..19, so sending
+    // seq_level_idx (as av1_vaapi wants) silently produced level 7.3 for every
+    // choice. Verified with a direct libavcodec encode: ctx->level 50 -> 5.0,
+    // 51 -> 5.1, 62 -> 6.2.
+    .levels =
+        {
+            {0, "Auto"},
+            {40, "4.0"},
+            {41, "4.1"},
+            {42, "4.2"},
+            {43, "4.3"},
+            {50, "5.0"},
+            {51, "5.1"},
+            {52, "5.2"},
+            {53, "5.3"},
+            {60, "6.0"},
+            {61, "6.1"},
+            {62, "6.2"},
+            {63, "6.3"},
+        },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

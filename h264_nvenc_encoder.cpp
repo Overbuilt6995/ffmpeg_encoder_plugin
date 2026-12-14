@@ -19,6 +19,22 @@ const VideoEncoderInfo H264NvencEncoder::encoderInfo = {
             {6, "p7"},
         },
     .defaultPreset = 3,
+    .supportsLevel = true,
+    .supportsTier = false,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {41, "4.1"},
+            {42, "4.2"},
+            {51, "5.1"},
+            {52, "5.2"},
+            {60, "6.0"},
+            {61, "6.1"},
+            {62, "6.2"},
+        },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

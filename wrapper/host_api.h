@@ -62,6 +62,7 @@ namespace IOPlugin
         bool GetUINT8(PropertyID p_ID, uint8_t& p_Val);
         bool GetINT64(PropertyID p_ID, int64_t& p_Val);
         bool GetINT16(PropertyID p_ID, int16_t& p_Val);
+        bool GetUINT16(PropertyID p_ID, uint16_t& p_Val);
         bool GetDouble(PropertyID p_ID, double& p_Val);
         bool GetString(PropertyID p_ID, std::string& p_Str);
     };

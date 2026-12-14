@@ -12,6 +12,23 @@ VideoEncoderInfo H265VulkanEncoder::encoderInfo = {
     .qp = {1, 25, 51},
     .presets = {{0, "Default"}},
     .defaultPreset = 0,
+    .supportsLevel = true,
+    .supportsTier = true,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {120, "4.0"},
+            {123, "4.1"},
+            {150, "5.0"},
+            {153, "5.1"},
+            {156, "5.2"},
+            {180, "6.0"},
+            {183, "6.1"},
+            {186, "6.2"},
+        },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

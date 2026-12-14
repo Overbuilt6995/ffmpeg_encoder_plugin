@@ -19,6 +19,27 @@ const VideoEncoderInfo Av1NvencEncoder::encoderInfo = {
             {6, "p7"},
         },
     .defaultPreset = 3,
+    .supportsLevel = true,
+    .supportsTier = true,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {8, "4.0"},
+            {9, "4.1"},
+            {10, "4.2"},
+            {11, "4.3"},
+            {12, "5.0"},
+            {13, "5.1"},
+            {14, "5.2"},
+            {15, "5.3"},
+            {16, "6.0"},
+            {17, "6.1"},
+            {18, "6.2"},
+            {19, "6.3"},
+        },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

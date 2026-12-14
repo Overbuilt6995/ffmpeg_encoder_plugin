@@ -1,12 +1,16 @@
 #include "ffmpeg_encoder.h"
 
+#include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <sstream>
 
 #include "ffmpeg_utils.h"
 #include "hw_encoder_capabilities.h"
 
 extern "C" {
 #include <libavutil/log.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
 }
 
@@ -111,6 +115,8 @@ StatusCode FFmpegEncoder::DoOpen(HostBufferRef* p_pBuff) {
     if (!p_pBuff->GetINT16(pIOPropColorPrimaries, colorPrimaries)) return errNoParam;
     if (!p_pBuff->GetINT16(pIOTransferCharacteristics, transferFunction)) return errNoParam;
     if (!p_pBuff->GetUINT8(pIOPropDataRange, dataRange)) return errNoParam;
+
+    ReadHdrMetadata(p_pBuff, transferFunction);
 
     constexpr uint8_t isMultiPass = 0;
     p_pBuff->SetProperty(pIOPropMultiPass, propTypeUInt8, &isMultiPass, 1);
@@ -316,7 +322,36 @@ StatusCode FFmpegEncoder::ApplyOptions(AVCodecContext* ctx, UISettingsController
         }
     }
 
-    if (encoderInfo.customParamsKey != nullptr && !settings.GetCustomParams().empty()) {
+    if (encoderInfo.customParamsAsOptions) {
+        // Hardware encoders have no params string; apply "key=value,key=value" one option at a time.
+        if (!settings.GetCustomParams().empty()) {
+            std::stringstream ss(settings.GetCustomParams());
+            std::string pair;
+            while (std::getline(ss, pair, ',')) {
+                if (pair.find_first_not_of(" \t") == std::string::npos) continue;  // skip empty
+                const auto eq = pair.find('=');
+                if (eq == std::string::npos) {
+                    const std::string msg = "Encoder params must be key=value, got: " + pair;
+                    g_Log(logLevelError, "FFmpeg Plugin :: %s", msg.c_str());
+                    p_pBuff->SetProperty(pIOCustomErrorString, propTypeString, msg.c_str(), static_cast<int>(msg.size()));
+                    return errInvalidParam;
+                }
+                std::string key = pair.substr(0, eq);
+                std::string value = pair.substr(eq + 1);
+                // trim
+                for (auto* s : {&key, &value}) {
+                    s->erase(0, s->find_first_not_of(" \t"));
+                    s->erase(s->find_last_not_of(" \t") + 1);
+                }
+                if (av_opt_set(ctx->priv_data, key.c_str(), value.c_str(), 0) < 0) {
+                    const std::string msg = "Unknown or invalid encoder option: " + key;
+                    g_Log(logLevelError, "FFmpeg Plugin :: %s", msg.c_str());
+                    p_pBuff->SetProperty(pIOCustomErrorString, propTypeString, msg.c_str(), static_cast<int>(msg.size()));
+                    return errInvalidParam;
+                }
+            }
+        }
+    } else if (encoderInfo.customParamsKey != nullptr && !settings.GetCustomParams().empty()) {
         if (av_opt_set(ctx->priv_data, encoderInfo.customParamsKey, settings.GetCustomParams().c_str(), 0) < 0) {
             const std::string msg =
                 "Invalid format for encoder params (" + std::string(encoderInfo.customParamsKey) + ").";
@@ -326,7 +361,160 @@ StatusCode FFmpegEncoder::ApplyOptions(AVCodecContext* ctx, UISettingsController
         }
     }
 
+    if (encoderInfo.supportsLevel && settings.GetLevel() > 0) {
+        const int level = settings.GetLevel();
+        if (encoderInfo.levelViaCustomParams) {
+            // libx265 ignores ctx->level and reads level-idc from its own private
+            // options. Append to any user-supplied x265-params rather than
+            // replacing them, so an Encoder Params entry still takes effect.
+            std::string params = settings.GetCustomParams();
+            if (!params.empty()) params += ":";
+            // general_level_idc is level * 30, so 153 -> "5.1". Trailing ".0" is
+            // dropped because x265 accepts "5" for level 5.0.
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%.1f", level / 30.0);
+            std::string levelStr(buf);
+            if (levelStr.size() > 2 && levelStr.substr(levelStr.size() - 2) == ".0") {
+                levelStr.resize(levelStr.size() - 2);
+            }
+            params += "level-idc=" + levelStr;
+            // x265 has no "tier" option (it warns "Unknown option: tier."), and since
+            // that warning is collected by the log trap the render would fail. Its
+            // actual option is high-tier. Always send it: x265 defaults to High tier
+            // once a level is set, so leaving it out would silently ignore "Main".
+            if (encoderInfo.supportsTier) {
+                params += settings.GetTier() > 0 ? ":high-tier=1" : ":high-tier=0";
+            }
+            if (av_opt_set(ctx->priv_data, encoderInfo.customParamsKey, params.c_str(), 0) < 0) {
+                g_Log(logLevelError, "FFmpeg Plugin :: Failed to set level-idc for %s", encoderInfo.encoder);
+            }
+        } else {
+            ctx->level = level;
+            if (encoderInfo.supportsTier) {
+                av_opt_set_int(ctx->priv_data, "tier", settings.GetTier(), 0);
+            }
+        }
+    }
+
+    if (settings.GetGop() > 0) {
+        ctx->gop_size = settings.GetGop();
+    }
+
+    if (settings.GetMaxRate() > 0) {
+        ctx->rc_max_rate = settings.GetMaxRate();
+        if (settings.GetBufSize() > 0) {
+            ctx->rc_buffer_size = static_cast<int>(settings.GetBufSize());
+        }
+    }
+
     return errNone;
+}
+
+void FFmpegEncoder::ReadHdrMetadata(HostBufferRef* p_pBuff, int16_t p_transferFunction) {
+    // Resolve documents these as float arrays plus two uint16s. They are absent for
+    // SDR, so every read is optional and a failure just means "not HDR".
+    PropertyType type = propTypeNull;
+    const void* value = nullptr;
+    int numValues = 0;
+
+    hasHdr = false;
+
+    // Resolve reports colour primaries for SDR material too, so the transfer
+    // function is what decides whether this is HDR at all. Attaching mastering
+    // metadata to an SDR stream makes players mistreat it as HDR.
+    const bool hdrTransfer = p_transferFunction == AVCOL_TRC_SMPTE2084 ||
+                             p_transferFunction == AVCOL_TRC_ARIB_STD_B67;
+    if (!hdrTransfer) return;
+
+    // Element order is assumed to be SMPTE 2086 / FFmpeg struct order
+    // (primaries rx,ry,gx,gy,bx,by; white x,y; luminance min,max). Resolve
+    // document only "float array" and nothing here has been checked against a
+    // real PQ render, so if HDR output looks wrong, this is the first suspect.
+    auto readFloats = [&](PropertyID id, float* out, int expected) -> bool {
+        if (p_pBuff->GetProperty(id, &type, &value, &numValues) != errNone) return false;
+        if (type != propTypeDouble || numValues < expected || value == nullptr) return false;
+        const auto* doubles = static_cast<const double*>(value);
+        for (int i = 0; i < expected; ++i) out[i] = static_cast<float>(doubles[i]);
+        return true;
+    };
+
+    auto toRational = [](float v) -> AVRational {
+        // Primaries and luminance arrive as floats; 1/100000 keeps the rounding
+        // error well below what a display does with the value.
+        return av_make_q(static_cast<int>(std::lround(static_cast<double>(v) * 100000.0)), 100000);
+    };
+
+    float primaries[6]{};
+    float white[2]{};
+    float luminance[2]{};
+
+    if (readFloats(pIOPropHDRPrimaries, primaries, 6)) {
+        for (int c = 0; c < 3; ++c) {
+            hdrPrimaries[c][0] = toRational(primaries[c * 2]);
+            hdrPrimaries[c][1] = toRational(primaries[c * 2 + 1]);
+        }
+        hasHdr = true;
+    }
+
+    if (readFloats(pIOPropHDRWhitePoint, white, 2)) {
+        hdrWhitePoint[0] = toRational(white[0]);
+        hdrWhitePoint[1] = toRational(white[1]);
+        hasHdr = true;
+    }
+
+    if (readFloats(pIOPropHDRMasterLum, luminance, 2)) {
+        hdrMinLuminance = toRational(luminance[0]);
+        hdrMaxLuminance = toRational(luminance[1]);
+        hasHdr = true;
+    }
+
+    uint16_t cll = 0;
+    uint16_t fall = 0;
+    if (p_pBuff->GetUINT16(pIOPropHDRMaxCLL, cll) && cll > 0) {
+        hdrMaxCLL = cll;
+        hasHdr = true;
+    }
+    if (p_pBuff->GetUINT16(pIOPropHDRMaxFALL, fall) && fall > 0) {
+        hdrMaxFALL = fall;
+        hasHdr = true;
+    }
+
+    if (hasHdr) {
+        g_Log(logLevelInfo,
+              "FFmpeg Plugin :: HDR metadata present: primaries %d, white point %d, luminance %d, "
+              "MaxCLL %u, MaxFALL %u",
+              primaries[0] != 0.0f, white[0] != 0.0f, luminance[1] != 0.0f, hdrMaxCLL, hdrMaxFALL);
+    }
+}
+
+void FFmpegEncoder::AttachHdrSideData(AVFrame* p_pFrame) const {
+    if (!hasHdr || p_pFrame == nullptr) return;
+
+    // The software path reuses one AVFrame for every frame of the render and never
+    // unrefs it, so existing entries are dropped first or each frame would add
+    // another pair and the frame would grow without bound.
+    av_frame_remove_side_data(p_pFrame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+    av_frame_remove_side_data(p_pFrame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
+
+    // The encoder reads side data from the frame it is handed, not from the codec
+    // context, so it is re-created per frame.
+    if (AVMasteringDisplayMetadata* meta = av_mastering_display_metadata_create_side_data(p_pFrame)) {
+        for (int c = 0; c < 3; ++c) {
+            meta->display_primaries[c][0] = hdrPrimaries[c][0];
+            meta->display_primaries[c][1] = hdrPrimaries[c][1];
+        }
+        meta->white_point[0] = hdrWhitePoint[0];
+        meta->white_point[1] = hdrWhitePoint[1];
+        meta->min_luminance = hdrMinLuminance;
+        meta->max_luminance = hdrMaxLuminance;
+        meta->has_primaries = hdrPrimaries[0][0].num != 0;
+        meta->has_luminance = hdrMaxLuminance.num != 0;
+    }
+
+    if (AVContentLightMetadata* cll = av_content_light_metadata_create_side_data(p_pFrame)) {
+        cll->MaxCLL = hdrMaxCLL;
+        cll->MaxFALL = hdrMaxFALL;
+    }
 }
 
 StatusCode FFmpegEncoder::DoProcess(HostBufferRef* p_pBuff) {
@@ -395,11 +583,13 @@ StatusCode FFmpegEncoder::DoProcess(HostBufferRef* p_pBuff) {
             p_pBuff->UnlockBuffer();
 
             hwFrame->pts = pts;
+            AttachHdrSideData(hwFrame);
             ret = avcodec_send_frame(ctx, hwFrame);
 
             av_frame_free(&hwFrame);
         } else {
             swFrame->pts = pts;
+            AttachHdrSideData(swFrame);
             ret = avcodec_send_frame(ctx, swFrame);
             p_pBuff->UnlockBuffer();
         }

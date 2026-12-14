@@ -12,6 +12,22 @@ VideoEncoderInfo H264VaapiEncoder::encoderInfo = {
     .qp = {1, 20, 51},
     .presets = {{FF_COMPRESSION_DEFAULT, "Default"}},
     .defaultPreset = FF_COMPRESSION_DEFAULT,
+    .supportsLevel = true,
+    .supportsTier = false,
+    .defaultLevel = 0,
+    .levels =
+        {
+            {0, "Auto"},
+            {41, "4.1"},
+            {42, "4.2"},
+            {51, "5.1"},
+            {52, "5.2"},
+            {60, "6.0"},
+            {61, "6.1"},
+            {62, "6.2"},
+        },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

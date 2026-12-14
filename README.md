@@ -22,6 +22,28 @@ The plugin supports both CPU encoding and GPU encoding on Linux using VAAPI, Vul
 - AAC
   - Native FFmpeg AAC Encoder
 
+## Fork additions
+
+This is `Overbuilt6995/ffmpeg_encoder_plugin`, a fork of
+[EdvinNilsson/ffmpeg_encoder_plugin](https://github.com/EdvinNilsson/ffmpeg_encoder_plugin) at v1.5.1.
+Stock v1.5.1 sets rate control, preset, tune and custom params and then stops: it never writes
+`ctx->level`, `ctx->tier` or `ctx->gop_size`, and no VAAPI/Vulkan encoder declares a
+`customParamsKey`, so Resolve had no path to any of them. The fork adds, on the Deliver page's
+video quality panel:
+
+| Control | Applies to | Notes |
+|---|---|---|
+| Level | all encoders | Unit differs per encoder: HEVC `general_level_idc` (×30), `av1_vaapi` `seq_level_idx`, `av1_vulkan` `level_idc` (40–73), libx264 `ctx->level`, libx265 via `level-idc` |
+| Tier (Main/High) | HEVC, `av1_vaapi` | Not offered on `av1_vulkan`: FFmpeg 8.1 stores the option but never reads it |
+| GOP (frames) | all encoders | `ctx->gop_size`; 0 keeps the driver default |
+| Max bit rate / Buffer size | all encoders | VBR/CBR only — hidden under CQP and CRF, where they have no effect |
+| Encoder Params | hardware encoders | Comma-separated `key=value`, applied with `av_opt_set`; unknown key fails the render by name |
+| Audio bitrate | AAC | Slider max comes from the encoder (245 kb/s for native AAC, its real stereo ceiling) |
+
+HDR mastering-display and content-light metadata from Resolve is attached as frame side data when
+the timeline's transfer function is PQ or HLG. Proven end-to-end in Resolve for `hevc_vaapi`; the
+NVENC and Vulkan paths are wired but untested for lack of hardware.
+
 ## Installation
 
 ### Linux

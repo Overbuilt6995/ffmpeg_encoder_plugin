@@ -35,7 +35,8 @@ const VideoEncoderInfo X264Encoder::encoderInfo = {
         },
     .supportsLevel = true,
     .supportsTier = false,
-    .levelViaCustomParams = true,
+    // libx264 honours ctx->level and has no level-idc option at all.
+    .levelViaCustomParams = false,
     .defaultLevel = 0,
     .levels =
         {

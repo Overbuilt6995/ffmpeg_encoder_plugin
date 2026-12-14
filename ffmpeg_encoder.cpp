@@ -344,8 +344,12 @@ StatusCode FFmpegEncoder::ApplyOptions(AVCodecContext* ctx, UISettingsController
                 levelStr.resize(levelStr.size() - 2);
             }
             params += "level-idc=" + levelStr;
+            // x265 has no "tier" option (it warns "Unknown option: tier."), and since
+            // that warning is collected by the log trap the render would fail. Its
+            // actual option is high-tier. Always send it: x265 defaults to High tier
+            // once a level is set, so leaving it out would silently ignore "Main".
             if (encoderInfo.supportsTier) {
-                params += std::string(":tier=") + (settings.GetTier() > 0 ? "high" : "main");
+                params += settings.GetTier() > 0 ? ":high-tier=1" : ":high-tier=0";
             }
             if (av_opt_set(ctx->priv_data, encoderInfo.customParamsKey, params.c_str(), 0) < 0) {
                 g_Log(logLevelError, "FFmpeg Plugin :: Failed to set level-idc for %s", encoderInfo.encoder);

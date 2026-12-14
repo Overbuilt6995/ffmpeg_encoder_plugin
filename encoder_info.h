@@ -32,9 +32,10 @@ struct VideoEncoderInfo {
     int defaultPreset{};
     std::map<int, std::string> tunes{};
     int defaultTune{-1};
-    // Level/tier and GOP. Levels are coded as general_level_idc for H.264/H.265
-    // (150 = 5.0, 153 = 5.1) and as seq_level_idx for AV1 (12 = 5.0). 0 leaves
-    // the encoder default. libx265/libx264 ignore ctx->level and take
+    // Level/tier and GOP. The level unit is per-encoder: general_level_idc for
+    // H.264/H.265 (150 = 5.0, 153 = 5.1), seq_level_idx for av1_vaapi (12 = 5.0)
+    // and level_idc for av1_vulkan (50 = 5.0) — see av1_vulkan_encoder.cpp. 0
+    // leaves the encoder default. libx265/libx264 ignore ctx->level and take
     // level-idc/profiles instead, so they set levelViaCustomParams.
     bool supportsLevel{};
     bool supportsTier{};

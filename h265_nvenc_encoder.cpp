@@ -34,6 +34,8 @@ const VideoEncoderInfo H265NvencEncoder::encoderInfo = {
             {183, "6.1"},
             {186, "6.2"},
         },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

@@ -26,6 +26,8 @@ VideoEncoderInfo H264VulkanEncoder::encoderInfo = {
             {61, "6.1"},
             {62, "6.2"},
         },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

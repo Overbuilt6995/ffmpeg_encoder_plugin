@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <cstdio>
+#include <sstream>
 
 #include "ffmpeg_utils.h"
 #include "hw_encoder_capabilities.h"
@@ -317,7 +318,36 @@ StatusCode FFmpegEncoder::ApplyOptions(AVCodecContext* ctx, UISettingsController
         }
     }
 
-    if (encoderInfo.customParamsKey != nullptr && !settings.GetCustomParams().empty()) {
+    if (encoderInfo.customParamsAsOptions) {
+        // Hardware encoders have no params string; apply "key=value,key=value" one option at a time.
+        if (!settings.GetCustomParams().empty()) {
+            std::stringstream ss(settings.GetCustomParams());
+            std::string pair;
+            while (std::getline(ss, pair, ',')) {
+                if (pair.find_first_not_of(" \t") == std::string::npos) continue;  // skip empty
+                const auto eq = pair.find('=');
+                if (eq == std::string::npos) {
+                    const std::string msg = "Encoder params must be key=value, got: " + pair;
+                    g_Log(logLevelError, "FFmpeg Plugin :: %s", msg.c_str());
+                    p_pBuff->SetProperty(pIOCustomErrorString, propTypeString, msg.c_str(), static_cast<int>(msg.size()));
+                    return errInvalidParam;
+                }
+                std::string key = pair.substr(0, eq);
+                std::string value = pair.substr(eq + 1);
+                // trim
+                for (auto* s : {&key, &value}) {
+                    s->erase(0, s->find_first_not_of(" \t"));
+                    s->erase(s->find_last_not_of(" \t") + 1);
+                }
+                if (av_opt_set(ctx->priv_data, key.c_str(), value.c_str(), 0) < 0) {
+                    const std::string msg = "Unknown or invalid encoder option: " + key;
+                    g_Log(logLevelError, "FFmpeg Plugin :: %s", msg.c_str());
+                    p_pBuff->SetProperty(pIOCustomErrorString, propTypeString, msg.c_str(), static_cast<int>(msg.size()));
+                    return errInvalidParam;
+                }
+            }
+        }
+    } else if (encoderInfo.customParamsKey != nullptr && !settings.GetCustomParams().empty()) {
         if (av_opt_set(ctx->priv_data, encoderInfo.customParamsKey, settings.GetCustomParams().c_str(), 0) < 0) {
             const std::string msg =
                 "Invalid format for encoder params (" + std::string(encoderInfo.customParamsKey) + ").";

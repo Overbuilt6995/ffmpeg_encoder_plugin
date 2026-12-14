@@ -284,7 +284,7 @@ StatusCode UISettingsController::RenderVideoQuality(HostListRef* settingsList) c
         }
     }
 
-    if (videoEncoderInfo.customParamsKey != nullptr) {
+    if (videoEncoderInfo.customParamsAsOptions || videoEncoderInfo.customParamsKey != nullptr) {
         {
             HostUIConfigEntryRef item("separator");
             item.MakeSeparator();

@@ -31,6 +31,8 @@ VideoEncoderInfo Av1VaapiEncoder::encoderInfo = {
             {18, "6.2"},
             {19, "6.3"},
         },
+    // Hardware encoders take separate AVOptions, not one params string.
+    .customParamsAsOptions = true,
     .formats =
         {
             {

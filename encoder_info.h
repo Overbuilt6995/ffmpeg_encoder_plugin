@@ -42,7 +42,14 @@ struct VideoEncoderInfo {
     bool levelViaCustomParams{};
     uint8_t defaultLevel{};
     std::map<int, std::string> levels{};
+    // Either the name of a codec-level params string (x265-params) or, when
+    // customParamsAsOptions is set, an empty string meaning "the box holds
+    // key=value pairs, each applied with av_opt_set to the private context".
     const char* customParamsKey{};
+    // Hardware encoders (VAAPI/Vulkan/NVENC) expose no combined params string —
+    // every option is its own AVOption on priv_data — so the free-text box is
+    // parsed as comma-separated key=value pairs instead.
+    bool customParamsAsOptions{};
     std::vector<VideoEncoderFormat> formats{};
     bool isVaapiRadeonSi{};
 };

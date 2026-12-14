@@ -43,6 +43,12 @@ void UISettingsController::Load(IPropertyProvider* values) {
     values->GetINT32(maxRateId.c_str(), maxRateKbps);
     values->GetINT32(bufSizeId.c_str(), bufSizeKbps);
 
+    // A project saved before the slider had a ceiling can hold 960; clamp it so
+    // the value shown is one the encoder can actually deliver.
+    if (type == AudioSettings && bitRate > audioEncoderInfo.maxBitRateKbps) {
+        bitRate = audioEncoderInfo.maxBitRateKbps;
+    }
+
     std::string customParamsStr;
     if (values->GetString(customParamsId.c_str(), customParamsStr)) {
         customParams = customParamsStr;
@@ -308,7 +314,11 @@ StatusCode UISettingsController::RenderVideoQuality(HostListRef* settingsList) c
 StatusCode UISettingsController::RenderAudioQuality(HostListRef* settingsList) const {
     {
         HostUIConfigEntryRef item(bitrateId);
-        item.MakeSlider("Bit Rate", "kb/s", bitRate, 32, 960, 128);
+        // FFmpeg's native AAC clamps stereo 48 kHz to ~245 kb/s regardless of what
+        // is asked for, so the slider max comes from the encoder rather than 960.
+        // The reset value stays 128 so an existing project's defaults do not shift.
+        const int maxKbps = audioEncoderInfo.maxBitRateKbps;
+        item.MakeSlider("Bit Rate", "kb/s", bitRate, 32, maxKbps, maxKbps < 128 ? maxKbps : 128);
         item.SetTriggersUpdate(true);
 
         if (!item.IsSuccess() || !settingsList->Append(&item)) {

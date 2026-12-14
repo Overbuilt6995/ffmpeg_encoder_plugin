@@ -26,6 +26,12 @@ class FFmpegEncoder : public IPluginCodecRef {
     StatusCode DoProcess(HostBufferRef* p_pBuff) override;
     void DoFlush() override;
 
+    // HDR stays as frame side data rather than an encoder option: every hardware
+    // encoder writes it into the SEI when the frame carries it, and nothing has to
+    // be re-sent to the encoder when it changes mid-timeline.
+    void ReadHdrMetadata(HostBufferRef* p_pBuff, int16_t p_transferFunction);
+    void AttachHdrSideData(AVFrame* p_pFrame) const;
+
     VideoEncoderInfo encoderInfo{};
     int formatIndex{};
     HostCodecConfigCommon commonProps{};
@@ -48,6 +54,14 @@ class FFmpegEncoder : public IPluginCodecRef {
     AVBufferRef* hwDeviceCtx{};
     AVPacket* pkt{};
     AVFrame* swFrame{};
+
+    bool hasHdr{};
+    AVRational hdrPrimaries[3][2]{};
+    AVRational hdrWhitePoint[2]{};
+    AVRational hdrMinLuminance{};
+    AVRational hdrMaxLuminance{};
+    unsigned hdrMaxCLL{};
+    unsigned hdrMaxFALL{};
 };
 
 }

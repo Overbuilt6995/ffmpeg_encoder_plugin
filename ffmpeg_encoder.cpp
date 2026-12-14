@@ -426,6 +426,10 @@ void FFmpegEncoder::ReadHdrMetadata(HostBufferRef* p_pBuff, int16_t p_transferFu
                              p_transferFunction == AVCOL_TRC_ARIB_STD_B67;
     if (!hdrTransfer) return;
 
+    // Element order is assumed to be SMPTE 2086 / FFmpeg struct order
+    // (primaries rx,ry,gx,gy,bx,by; white x,y; luminance min,max). Resolve
+    // document only "float array" and nothing here has been checked against a
+    // real PQ render, so if HDR output looks wrong, this is the first suspect.
     auto readFloats = [&](PropertyID id, float* out, int expected) -> bool {
         if (p_pBuff->GetProperty(id, &type, &value, &numValues) != errNone) return false;
         if (type != propTypeDouble || numValues < expected || value == nullptr) return false;

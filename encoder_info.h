@@ -63,8 +63,9 @@ struct AudioEncoderInfo {
     uint8_t UUID[16]{};
     uint32_t fourCC{};
     const char* encoder{};
-    // Ceiling of the Bit Rate slider. FFmpeg's native AAC clamps stereo 48 kHz
-    // to roughly 245 kb/s whatever you ask for, so a higher slider is a lie.
+    // Ceiling of the Bit Rate slider. Default is for a future encoder; AAC
+    // overrides it to 245 because FFmpeg's native AAC clamps stereo 48 kHz to
+    // roughly that whatever you ask for, so a higher slider would be a lie.
     int maxBitRateKbps{320};
     std::vector<AudioEncoderFormat> formats{};
 };
